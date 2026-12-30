@@ -1,0 +1,11 @@
+# Python / local server
+__pycache__/
+*.pyc
+content.backup.json
+content.json.tmp
+
+# OS / editor junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log

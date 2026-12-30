@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Content Studio — AN Creative</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Ctext x='50' y='66' font-size='46' font-family='Arial, sans-serif' font-weight='700' text-anchor='middle' fill='white'%3EAN%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="adm">
+
+  <div class="adm-glow adm-glow-1" aria-hidden="true"></div>
+  <div class="adm-glow adm-glow-2" aria-hidden="true"></div>
+
+  <!-- ================= HEADER ================= -->
+  <header class="adm-header">
+    <div class="adm-header-in">
+      <div class="adm-brand">
+        <span class="adm-logo">AN</span>
+        <div>
+          <b>Content Studio</b>
+          <small>AN Creative — Website Editor</small>
+        </div>
+      </div>
+
+      <span class="adm-mode" id="modeBadge">जाँच हो रही है…</span>
+
+      <div class="adm-head-actions">
+        <a class="adm-btn adm-btn-ghost" href="index.html" target="_blank" rel="noopener">👁️ Website देखें</a>
+        <button class="adm-btn adm-btn-primary" id="saveBtn" type="button">💾 Save करें</button>
+      </div>
+    </div>
+
+    <nav class="adm-tabs" id="adminTabs" aria-label="Editor sections">
+      <button type="button" class="adm-tab active" data-tab="projects">🗂️ Projects</button>
+      <button type="button" class="adm-tab" data-tab="book">📖 Book</button>
+      <button type="button" class="adm-tab" data-tab="gallery">🖼️ Gallery</button>
+      <button type="button" class="adm-tab" data-tab="help">💾 Backup &amp; Help</button>
+    </nav>
+  </header>
+
+  <main class="adm-main">
+
+    <!-- ================= PROJECTS ================= -->
+    <section class="adm-panel" data-panel="projects" aria-label="Projects editor">
+      <div id="projectsEditor" class="adm-stack">
+        <p class="adm-loading">लोड हो रहा है…</p>
+      </div>
+    </section>
+
+    <!-- ================= BOOK ================= -->
+    <section class="adm-panel" data-panel="book" aria-label="Book editor" hidden>
+      <div id="bookEditor" class="adm-stack"></div>
+    </section>
+
+    <!-- ================= GALLERY ================= -->
+    <section class="adm-panel" data-panel="gallery" aria-label="Gallery editor" hidden>
+      <div id="galleryEditor" class="adm-stack"></div>
+    </section>
+
+    <!-- ================= HELP / BACKUP ================= -->
+    <section class="adm-panel" data-panel="help" aria-label="Help and backup" hidden>
+      <div class="adm-stack">
+
+        <div class="adm-note" id="modeHelp">जाँच हो रही है…</div>
+
+        <article class="adm-card">
+          <header class="adm-card-head">
+            <div class="adm-card-title">
+              <span class="adm-card-ico">🧭</span>
+              <div><h3>रोज़ edit कैसे करें?</h3><small>बस 4 आसान steps</small></div>
+            </div>
+          </header>
+          <ol class="adm-steps">
+            <li><b>Studio खोलें:</b> फोल्डर में <code>start-studio.bat</code> पर double-click करें (या <code>python server.py</code> चलाएँ)। Browser अपने आप खुल जाएगा।</li>
+            <li><b>जो बदलना है वो करें:</b> ऊपर <b>Projects</b>, <b>Book</b> या <b>Gallery</b> tab चुनें। Text boxes में नया text लिखें या <b>➕</b> वाले बटन से photo / video / PDF जोड़ें।</li>
+            <li><b>💾 Save करें</b> दबाएँ। हरा message आने का मतलब है काम save हो गया।</li>
+            <li><b>👁️ Website देखें</b> दबाकर अपना काम check करें। पसंद न आए तो वापस Studio में बदलें और फिर Save करें।</li>
+          </ol>
+        </article>
+
+        <article class="adm-card">
+          <header class="adm-card-head">
+            <div class="adm-card-title">
+              <span class="adm-card-ico">🌐</span>
+              <div><h3>Website online (publish) कैसे करें?</h3><small>Netlify Drop — सबसे आसान तरीका</small></div>
+            </div>
+          </header>
+          <ol class="adm-steps">
+            <li>Studio बंद करें (window बंद कर दें या <code>Ctrl + C</code>)।</li>
+            <li>Browser में <code>https://app.netlify.com/drop</code> खोलें।</li>
+            <li>पूरा <code>AN-Creative</code> फोल्डर वहाँ <b>drag &amp; drop</b> करें। इसमें <code>content.json</code> और <code>assets/uploads</code> भी अपने आप चले जाएँगे — यही आपके बदलाव हैं।</li>
+            <li>2 मिनट में जो link मिलेगा (जैसे <code>an-creative-xyz.netlify.app</code>), वही clients को भेजें।</li>
+          </ol>
+          <p class="adm-small-note">🔁 जब भी Studio में कुछ बदलें और Save करें, तो Netlify Drop पर फोल्डर दोबारा drop कर दें — नई website update हो जाएगी।</p>
+        </article>
+
+        <article class="adm-card">
+          <header class="adm-card-head">
+            <div class="adm-card-title">
+              <span class="adm-card-ico">🔐</span>
+              <div><h3>आगे जब पूरा online backend बनेगा</h3><small>तब क्या बदलेगा?</small></div>
+            </div>
+          </header>
+          <ul class="adm-points">
+            <li><b>Login:</b> Studio खोलने के लिए आपका email + password (सिर्फ आपके पास) — कोई भी दूसरा बिना पूछे edit नहीं कर पाएगा।</li>
+            <li><b>Photo/Video/PDF upload:</b> जैसे अभी हो रहा है — बस files आपके computer की जगह server पर save होंगी, इसलिए mobile से भी edit कर पाएँगे।</li>
+            <li><b>Save = सीधे live website:</b> फोल्डर दोबारा upload करने की ज़रूरत नहीं — Save दबाते ही clients को नई website दिखने लगेगी।</li>
+            <li><b>नया project/design जोड़ना, हटाना:</b> वही buttons जो अभी दिख रहे हैं — सीखने के लिए कुछ नया नहीं।</li>
+            <li><b>Private जानकारी सुरक्षित:</b> Client के नाम, फोन, OTP, bank details जैसी चीज़ें website पर कभी नहीं डालनी हैं।</li>
+          </ul>
+        </article>
+
+        <article class="adm-card">
+          <header class="adm-card-head">
+            <div class="adm-card-title">
+              <span class="adm-card-ico">💾</span>
+              <div><h3>Backup &amp; Restore</h3><small>अपने सारे texts/links की copy रखें</small></div>
+            </div>
+          </header>
+          <p class="adm-small-note">Backup में सिर्फ texts और links जाते हैं (photos/videos server mode में <code>assets/uploads</code> फोल्डर में और offline mode में browser में रहती हैं)। Restore करने के बाद <b>💾 Save करें</b> ज़रूर दबाएँ।</p>
+          <div class="adm-btn-row">
+            <button type="button" class="adm-btn adm-btn-ghost" id="exportBtn">⬇️ Backup download करें</button>
+            <button type="button" class="adm-btn adm-btn-ghost" id="importBtn">📤 Backup restore करें</button>
+            <button type="button" class="adm-btn adm-btn-danger" id="resetBtn">♻️ सब कुछ default पर लौटाएँ</button>
+          </div>
+          <input type="file" id="importPicker" accept="application/json,.json" hidden>
+        </article>
+
+      </div>
+    </section>
+  </main>
+
+  <footer class="adm-footer">
+    <p>AN Creative — Content Studio • बदलाव करने के बाद <b>💾 Save करें</b> दबाना न भूलें।</p>
+  </footer>
+
+  <!-- hidden file picker (सारे upload buttons इसी का इस्तेमाल करते हैं) -->
+  <input type="file" id="filePicker" hidden>
+
+  <div class="adm-toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="admin.js"></script>
+</body>
+</html>
