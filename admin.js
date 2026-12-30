@@ -1,8 +1,11 @@
 /* =========================================================
    AN Creative — admin.js (Content Studio)
    -----------------------------------------
-   दो modes में काम करता है:
-   • Server mode  : start-studio.bat / python server.py से खोलने पर
+   तीन modes में काम करता है:
+   • GitHub mode  : website GitHub Pages पर live है (admin.html वहीं से खोलें)
+                    → Save पर content.json + files सीधे GitHub repo में जाते हैं
+                      और 1–2 minute में website live update हो जाती है
+   • Server mode  : start-studio.bat / python server.py से खोलने पर (localhost)
                     → बदलाव content.json + assets/uploads में save होते हैं
    • Preview mode : admin.html सीधे double-click से खोलने पर
                     → बदलाव सिर्फ इसी browser में (localStorage + IndexedDB)
@@ -14,6 +17,12 @@
   const AC_DB_NAME = "ancreative_media";
   const AC_DB_STORE = "media";
   const AC_DB_VERSION = 1;
+
+  // GitHub online backend (Backup & Help tab → GitHub Connect)
+  const GH_TOKEN_KEY = "ancreative_gh_token_v1";
+  const GH_CFG_KEY = "ancreative_gh_cfg_v1";
+  const GH_DEFAULTS = { owner: "ayushinema121-sudo", repo: "an-creative", branch: "main" };
+  const GH_MAX_MB = 50;
 
   const CATS = [
     { value: "brand", label: "🎨 Branding" },
@@ -43,8 +52,11 @@
 
   /* ---------- state ---------- */
   let state = defaults();
-  let isServer = false;
-  let offlineMedia = {};   // id -> { url, name, kind }  (Preview mode की files)
+  let mode = "preview";     // "github" | "server" | "preview"
+  let offlineMedia = {};    // id -> { url, name, kind }  (Preview mode की files)
+  let pendingUploads = {};  // id -> { file, url, name, kind }  (GitHub mode: Save पर upload होंगी)
+  let ghPreview = {};       // github url -> blob url  (upload के बाद Studio में तुरंत preview)
+  let lastGithubSave = 0;   // timestamp (GitHub mode का आख़िरी successful Save)
   let dirty = false;
   let pickerHandler = null;
   let toastTimer = null;
@@ -226,6 +238,99 @@
   }
 
   /* =========================================================
+     GitHub settings + helpers
+     ========================================================= */
+  function ghCfg() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(GH_CFG_KEY) || "{}") || {}; } catch (e) { saved = {}; }
+    return {
+      owner: String(saved.owner || GH_DEFAULTS.owner).trim(),
+      repo: String(saved.repo || GH_DEFAULTS.repo).trim(),
+      branch: String(saved.branch || GH_DEFAULTS.branch).trim(),
+      token: localStorage.getItem(GH_TOKEN_KEY) || "",
+    };
+  }
+
+  function ghSaveCfg(owner, repo, branch) {
+    localStorage.setItem(GH_CFG_KEY, JSON.stringify({ owner: owner, repo: repo, branch: branch }));
+  }
+
+  function ghLiveUrl(cfg) {
+    const c = cfg || ghCfg();
+    return "https://" + c.owner + ".github.io/" + c.repo + "/";
+  }
+
+  function ghRequireToken() {
+    const t = ghCfg().token;
+    if (!t) throw new Error("GitHub token नहीं जुड़ा है — 💾 Backup & Help tab → 🔗 GitHub Connect में token जोड़ें।");
+    return t;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const s = String(reader.result || "");
+        const i = s.indexOf(",");
+        if (i < 0) reject(new Error("File पढ़ी नहीं जा सकी।"));
+        else resolve(s.slice(i + 1));
+      };
+      reader.onerror = () => reject(new Error("File पढ़ी नहीं जा सकी।"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // state में जो pending (अभी upload न हुई) files हैं, उनकी list
+  function collectPending(obj) {
+    const out = [];
+    const seen = new Set();
+    (function walk(v) {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      if (v.pending && v.id && pendingUploads[v.id] && !seen.has(v.id)) {
+        seen.add(v.id);
+        const p = pendingUploads[v.id];
+        out.push({ id: v.id, file: p.file, name: p.name, kind: p.kind });
+      }
+      Object.keys(v).forEach((k) => walk(v[k]));
+    })(obj);
+    return out;
+  }
+
+  // cloned state में pending media की जगह upload के बाद का URL लगा दें
+  function applyPendingUrls(obj, pending) {
+    const map = {};
+    pending.forEach((p) => { if (p.uploadUrl) map[p.id] = p.uploadUrl; });
+    (function walk(v) {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      if (v.pending && v.id && map[v.id]) {
+        v.url = map[v.id];
+        delete v.pending;
+      }
+      Object.keys(v).forEach((k) => walk(v[k]));
+    })(obj);
+  }
+
+  // जो pending files अब state में इस्तेमाल नहीं हो रहीं, उन्हें memory से हटाएँ
+  function cleanupPendingUploads() {
+    if (mode !== "github") return;
+    const used = new Set();
+    (function walk(v) {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      if (v.pending && v.id) used.add(v.id);
+      Object.keys(v).forEach((k) => walk(v[k]));
+    })(state);
+    Object.keys(pendingUploads).forEach((id) => {
+      if (!used.has(id)) {
+        if (pendingUploads[id].url) URL.revokeObjectURL(pendingUploads[id].url);
+        delete pendingUploads[id];
+      }
+    });
+  }
+
+  /* =========================================================
      IndexedDB (सिर्फ Preview mode की files के लिए)
      ========================================================= */
   function openDB() {
@@ -294,9 +399,11 @@
     });
   }
 
-  // जो files अब कहीं इस्तेमाल नहीं हो रहीं, उन्हें browser storage से हटाएँ
+  // जो files अब कहीं इस्तेमाल नहीं हो रहीं, उन्हें browser storage / memory से हटाएँ
   async function cleanupOfflineMedia() {
-    if (isServer) return;
+    if (mode === "server") return;
+    cleanupPendingUploads();
+    if (mode !== "preview") return;
     try {
       const used = new Set();
       JSON.stringify(state, (k, v) => {
@@ -321,7 +428,8 @@
      ========================================================= */
   function mediaUrl(m) {
     if (!m) return "";
-    if (m.url) return m.url;
+    if (m.url) return ghPreview[m.url] || m.url;
+    if (m.pending && m.id && pendingUploads[m.id]) return pendingUploads[m.id].url;
     if (m.id && offlineMedia[m.id]) return offlineMedia[m.id].url;
     return "";
   }
@@ -332,7 +440,7 @@
       throw new Error("सिर्फ photo (JPG/PNG/WEBP), video (MP4/WEBM/MOV) या PDF ही चलेगी।");
     }
 
-    if (isServer) {
+    if (mode === "server") {
       const res = await fetch("api/upload?name=" + encodeURIComponent(file.name || "file"), {
         method: "POST",
         headers: { "Content-Type": file.type || "application/octet-stream" },
@@ -344,6 +452,21 @@
         throw new Error((j && j.error) || "Upload fail हो गया — फिर से try करें।");
       }
       return { id: uid(), name: file.name || j.name || "file", kind, url: j.url };
+    }
+
+    if (mode === "github") {
+      ghRequireToken();
+      if (file.size > GH_MAX_MB * 1024 * 1024) {
+        throw new Error(
+          "यह file " + (file.size / (1024 * 1024)).toFixed(1) + " MB की है — GitHub mode में एक file अधिकतम " + GH_MAX_MB +
+          " MB तक ही जा सकती है। Video को compress करें (VN / HandBrake) या छोटी file चुनें।"
+        );
+      }
+      // GitHub mode: file abhi memory me rakho — 💾 Save par upload hogi
+      const id = uid();
+      const name = file.name || "file";
+      pendingUploads[id] = { file: file, url: URL.createObjectURL(file), name: name, kind: kind };
+      return { id: id, name: name, kind: kind, pending: true };
     }
 
     // Preview mode — browser (IndexedDB) में रखें
@@ -671,25 +794,70 @@
      Mode, Load, Save
      ========================================================= */
   async function detectMode() {
-    isServer = false;
-    if (location.protocol !== "http:" && location.protocol !== "https:") return;
-    try {
-      const res = await fetch("api/ping", { cache: "no-store" });
-      if (!res.ok) return;
-      const j = await res.json();
-      isServer = !!(j && j.ok === true && j.app === "an-creative-studio");
-    } catch (e) {
-      isServer = false;
+    mode = "preview";
+    const params = new URLSearchParams(location.search);
+    const force = String(params.get("mode") || "").toLowerCase();
+
+    const host = location.hostname;
+    const isLocalHost = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+
+    // 1) local Content Studio server (start-studio.bat) sirf localhost par hi ho sakta hai
+    let serverOk = false;
+    if ((location.protocol === "http:" || location.protocol === "https:") && isLocalHost) {
+      try {
+        const res = await fetch("api/ping", { cache: "no-store" });
+        if (res.ok) {
+          const j = await res.json();
+          serverOk = !!(j && j.ok === true && j.app === "an-creative-studio");
+        }
+      } catch (e) { serverOk = false; }
     }
+
+    if (force === "preview") { mode = "preview"; return; }
+    if (force === "github") { mode = "github"; return; }
+    if (serverOk) { mode = "server"; return; }
+    // 2) GitHub Pages / Netlify jaise online host par → GitHub mode
+    if ((location.protocol === "http:" || location.protocol === "https:") && !isLocalHost) { mode = "github"; return; }
+    mode = "preview";
+  }
+
+  async function loadGithubState() {
+    const cfg = ghCfg();
+    const gh = window.ANGitHub;
+
+    // 1) token ho to GitHub API se latest content.json (Pages ke cache se bachne ke liye)
+    if (cfg.token && gh) {
+      try {
+        const r = await gh.getContent(cfg);
+        if (r && r.data && typeof r.data === "object") return r.data;
+      } catch (e) {
+        if (e && e.status === 401) {
+          toast("⚠️ GitHub token गलत या expire लगता है — 💾 Backup & Help tab में दोबारा जोड़ें।", "err", 5200);
+        }
+        // baaki errors par neeche public file try karenge
+      }
+    }
+
+    // 2) public content.json (website ke saath wali file)
+    try {
+      const res = await fetch("content.json?t=" + Date.now(), { cache: "no-store" });
+      if (res.ok) {
+        const txt = await res.text();
+        try { return JSON.parse(txt); } catch (e) { return {}; }
+      }
+    } catch (e) { /* ignore */ }
+    return {};
   }
 
   async function loadState() {
     let loaded = null;
-    if (isServer) {
+    if (mode === "server") {
       try {
         const res = await fetch("api/content", { cache: "no-store" });
         if (res.ok) loaded = await res.json();
       } catch (e) { /* ignore */ }
+    } else if (mode === "github") {
+      loaded = await loadGithubState();
     } else {
       try {
         loaded = JSON.parse(localStorage.getItem(AC_DATA_KEY) || "null");
@@ -699,24 +867,184 @@
     setDirty(false);
   }
 
+  function fillGithubForm() {
+    const cfg = ghCfg();
+    const owner = $("#ghOwner"), repo = $("#ghRepo"), branch = $("#ghBranch");
+    if (owner) owner.value = cfg.owner;
+    if (repo) repo.value = cfg.repo;
+    if (branch) branch.value = cfg.branch;
+    const token = $("#ghToken");
+    if (token) {
+      token.value = "";
+      token.placeholder = cfg.token ? "Token जुड़ा हुआ है — बदलना हो तो नया token paste करें" : "github_pat_… यहाँ paste करें";
+    }
+  }
+
+  function updateGithubUi() {
+    const card = $("#ghCard");
+    if (!card) return;
+
+    const isGh = mode === "github";
+    card.hidden = !isGh;
+
+    // live website links (har mode me)
+    const live = ghLiveUrl();
+    $$(".gh-live-link").forEach((a) => { a.href = live; });
+
+    if (!isGh) return;
+
+    const cfg = ghCfg();
+    const status = $("#ghStatus");
+    if (status) {
+      if (cfg.token) {
+        status.className = "adm-gh-status ok";
+        status.innerHTML =
+          "✅ GitHub token जुड़ा हुआ है — repo <code>" + esc(cfg.owner + "/" + cfg.repo) + "</code>, branch <code>" + esc(cfg.branch) + "</code>. अब आप सीधे website पर Save और upload कर सकते हैं।" +
+          (lastGithubSave
+            ? "<br>🕒 आख़िरी Save: " + esc(new Date(lastGithubSave).toLocaleTimeString("en-IN")) + " — website 1–2 minute में live हो जाएगी।"
+            : "");
+      } else {
+        status.className = "adm-gh-status warn";
+        status.innerHTML =
+          "⚠️ अभी GitHub token नहीं जुड़ा है — website आप देख सकते हैं, लेकिन <b>💾 Save</b> और <b>photo/video/PDF upload</b> के लिए नीचे token जोड़ना ज़रूरी है।";
+      }
+    }
+  }
+
   function updateModeUi() {
     const badge = $("#modeBadge");
     const help = $("#modeHelp");
-    if (!badge || !help) return;
+    const steps = $("#howSteps");
+    const publishInfo = $("#publishInfo");
+    const publishSub = $("#publishSub");
 
-    if (isServer) {
-      badge.textContent = "🟢 Server mode — files में save होगा";
-      badge.className = "adm-mode ok";
-      help.innerHTML =
-        "🟢 <b>Server mode चालू है।</b> Save दबाने पर बदलाव सीधे <code>content.json</code> और photos/videos <code>assets/uploads/</code> फोल्डर में <b>असली files</b> के रूप में save होते हैं। Website (<code>index.html</code>) उन्हें तुरंत दिखाती है।<br>" +
-        "🌐 <b>Online publish करने के लिए:</b> पूरा <code>AN-Creative</code> फोल्डर (<code>content.json</code> और <code>assets/uploads</code> सहित) Netlify Drop / GitHub पर upload कर दें।";
+    const cfg = ghCfg();
+    const liveUrl = ghLiveUrl(cfg);
+
+    if (mode === "server") {
+      if (badge) {
+        badge.textContent = "🟢 Server mode — files में save होगा";
+        badge.className = "adm-mode ok";
+      }
+      if (help) help.innerHTML =
+        "🟢 <b>Server mode चालू है (local computer)।</b> Save दबाने पर बदलाव सीधे <code>content.json</code> और photos/videos <code>assets/uploads/</code> फोल्डर में <b>असली files</b> के रूप में save होते हैं। Website (<code>index.html</code>) उन्हें तुरंत दिखाती है।<br>" +
+        "🌐 <b>Online website:</b> <a href='" + esc(liveUrl) + "' target='_blank' rel='noopener'>" + esc(liveUrl) + "</a> — यहाँ live Save/upload के लिए online <code>admin.html</code> खोलें (वहाँ 🔵 GitHub mode चलेगा)।";
+      if (steps) steps.innerHTML =
+        "<li><b>Studio खोलें:</b> फोल्डर में <code>start-studio.bat</code> पर double-click करें (या <code>python server.py</code> चलाएँ)। Browser अपने आप खुल जाएगा।</li>" +
+        "<li><b>जो बदलना है वो करें:</b> ऊपर <b>Projects</b>, <b>Book</b> या <b>Gallery</b> tab चुनें। Text boxes में नया text लिखें या <b>➕</b> वाले बटन से photo / video / PDF जोड़ें।</li>" +
+        "<li><b>💾 Save करें</b> दबाएँ। हरा message आने का मतलब है काम save हो गया।</li>" +
+        "<li><b>👁️ Website देखें</b> दबाकर अपने काम को check करें। Online website par भेजने के लिए terminal में <code>git add -A</code> → <code>git commit -m \"update\"</code> → <code>git push</code> करें।</li>";
+      if (publishSub) publishSub.textContent = "Local Server mode + GitHub Pages";
+      if (publishInfo) publishInfo.innerHTML =
+        "<p class='adm-small-note'>आप अभी local Server mode में हैं — यहाँ किए बदलाव सिर्फ इसी computer की files में save होते हैं। इन्हें online ले जाने के लिए:</p>" +
+        "<ol class='adm-steps adm-steps-sm'>" +
+        "<li>Studio बंद करें (window बंद करें या <code>Ctrl + C</code>)।</li>" +
+        "<li>फोल्डर <code>AN-Creative</code> में terminal खोलकर चलाएँ: <code>git add -A</code> → <code>git commit -m \"Studio update\"</code> → <code>git push</code>।</li>" +
+        "<li>1–2 minute में website अपने आप update हो जाएगी: <a class='gh-live-link' href='" + esc(liveUrl) + "' target='_blank' rel='noopener'>" + esc(liveUrl) + "</a></li>" +
+        "</ol>" +
+        "<p class='adm-small-note'>💡 आसान तरीका: online <code>admin.html</code> खोलकर सीधे <b>GitHub mode</b> में edit + Save करें — files अपने आप upload होती हैं।</p>";
+    } else if (mode === "github") {
+      if (badge) {
+        badge.textContent = cfg.token ? "🔵 GitHub mode — online save" : "🔵 GitHub mode — token बाकी है";
+        badge.className = "adm-mode cloud";
+      }
+      if (help) help.innerHTML =
+        "🔵 <b>GitHub mode चालू है — website GitHub Pages पर live है।</b> 💾 Save दबाने पर <code>content.json</code> और photos/videos/PDF सीधे आपके GitHub repo (<code>" + esc(cfg.owner + "/" + cfg.repo) + "</code>) में save होते हैं और 1–2 minute में website अपने आप update हो जाती है।" +
+        (cfg.token
+          ? "<br>✅ GitHub token जुड़ा हुआ है — आप किसी भी device से edit कर सकते हैं।"
+          : "<br>⚠️ <b>पहली बार:</b> नीचे <b>🔗 GitHub Connect</b> card में token जोड़ें (2 minute का काम, एक बार ही करना है)।");
+      if (steps) steps.innerHTML =
+        "<li><b>Studio खोलें:</b> किसी भी device (mobile / laptop) पर <code>" + esc(liveUrl) + "admin.html</code> खोलें। पहली बार <b>💾 Backup &amp; Help</b> tab में GitHub token जोड़ें।</li>" +
+        "<li><b>जो बदलना है वो करें:</b> ऊपर <b>Projects</b>, <b>Book</b> या <b>Gallery</b> tab चुनें। Text बदलें या <b>➕</b> से photo / video / PDF जोड़ें।</li>" +
+        "<li><b>💾 Save करें</b> दबाएँ — files और content एक साथ GitHub में save होते हैं। हरा message आने तक रुकें।</li>" +
+        "<li><b>1–2 minute बाद</b> <b>👁️ Website देखें</b> दबाकर अपना काम check करें। पसंद न आए तो वापस बदलें और फिर Save करें।</li>";
+      if (publishSub) publishSub.textContent = "GitHub Pages — Save = अपने आप live";
+      if (publishInfo) publishInfo.innerHTML =
+        "<p class='adm-small-note'>इस website का पूरा code और content आपके GitHub repo <code>" + esc(cfg.owner + "/" + cfg.repo) + "</code> में रहता है। जब भी आप <b>💾 Save</b> दबाते हैं:</p>" +
+        "<ol class='adm-steps adm-steps-sm'>" +
+        "<li>Studio नई files (photos/videos/PDF) और <code>content.json</code> को <b>एक ही commit</b> में repo में डालता है।</li>" +
+        "<li>GitHub Pages उस commit से website को अपने आप rebuild करता है — इसमें लगभग <b>1–2 minute</b> लगते हैं।</li>" +
+        "<li>इसके बाद <a class='gh-live-link' href='" + esc(liveUrl) + "' target='_blank' rel='noopener'>" + esc(liveUrl) + "</a> पर सभी को नया content दिखने लगता है।</li>" +
+        "</ol>" +
+        "<p class='adm-small-note'>कोई अलग से publish करने की ज़रूरत नहीं — न Netlify Drop, न folder upload। बस Save करें और 1–2 minute रुकें। ⏳</p>";
     } else {
-      badge.textContent = "🟡 Preview mode — सिर्फ इसी browser में";
-      badge.className = "adm-mode warn";
-      help.innerHTML =
-        "🟡 <b>अभी Preview mode है</b> — आपने <code>admin.html</code> को सीधे खोला है (file://)। बदलाव सिर्फ इसी browser में save होंगे; दूसरे computer/phone पर नहीं दिखेंगे और Netlify पर upload करने पर भी नहीं जाएँगे।<br>" +
-        "✅ <b>असली saving के लिए:</b> इस page को बंद करें, फोल्डर में <code>start-studio.bat</code> पर double-click करें (या <code>python server.py</code> चलाएँ) — browser अपने आप <code>http://127.0.0.1:8000/admin.html</code> खोलेगा। वहाँ हरा <b>Server mode</b> दिखेगा।";
+      if (badge) {
+        badge.textContent = "🟡 Preview mode — सिर्फ इसी browser में";
+        badge.className = "adm-mode warn";
+      }
+      if (help) help.innerHTML =
+        "🟡 <b>अभी Preview mode है</b> — आपने <code>admin.html</code> को सीधे खोला है (file://)। बदलाव सिर्फ इसी browser में save होंगे; दूसरे computer/phone पर नहीं दिखेंगे और website पर live भी नहीं जाएँगे।<br>" +
+        "✅ <b>असली saving के लिए दो रास्ते:</b> (1) online website का <code>admin.html</code> खोलें → 🔵 <b>GitHub mode</b>, या (2) फोल्डर में <code>start-studio.bat</code> पर double-click करें → 🟢 <b>Server mode</b>।";
+      if (steps) steps.innerHTML =
+        "<li><b>पहले देखिए:</b> यह Preview mode सिर्फ try करने के लिए है — यहाँ किया काम website पर live नहीं जाता।</li>" +
+        "<li><b>Online edit के लिए:</b> <code>" + esc(liveUrl) + "admin.html</code> खोलें और Backup &amp; Help tab में GitHub token जोड़ें।</li>" +
+        "<li><b>या local Server mode:</b> फोल्डर में <code>start-studio.bat</code> पर double-click करें (browser अपने आप <code>http://127.0.0.1:8000/admin.html</code> खोलेगा)।</li>" +
+        "<li><b>फिर:</b> जो बदलना है वो करके <b>💾 Save करें</b> दबाएँ और <b>👁️ Website देखें</b> से check करें।</li>";
+      if (publishSub) publishSub.textContent = "GitHub Pages — हमेशा live";
+      if (publishInfo) publishInfo.innerHTML =
+        "<p class='adm-small-note'>Website पहले से GitHub Pages पर live है: <a class='gh-live-link' href='" + esc(liveUrl) + "' target='_blank' rel='noopener'>" + esc(liveUrl) + "</a>. Preview mode में किए बदलाव वहाँ नहीं जाएँगे — उसी website का <code>admin.html</code> खोलकर 🔵 GitHub mode में edit करें।</p>";
     }
+
+    // live links ko configured URL par set karein (steps/publishInfo me naye links bhi)
+    updateGithubUi();
+  }
+
+  async function saveGithub(setBusyText) {
+    const gh = window.ANGitHub;
+    if (!gh) throw new Error("GitHub module load नहीं हुआ — page refresh करके फिर try करें।");
+    const cfg = ghCfg();
+    if (!cfg.token) throw new Error("GitHub token नहीं जुड़ा है — 💾 Backup & Help tab → 🔗 GitHub Connect में token जोड़ें।");
+
+    const pending = collectPending(state);
+    const total = pending.length;
+    const stamp = new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+    const msg = "Studio: website update (" + stamp + ")" + (total ? " + " + total + " file(s)" : "");
+
+    let finalState = null;
+
+    if (total === 0) {
+      setBusyText("⏳ GitHub पर save हो रहा है…");
+      await gh.saveContent(cfg, state, msg);
+    } else {
+      // 1) saari pending files GitHub par blobs ke roop me upload karein
+      const files = [];
+      for (let i = 0; i < pending.length; i++) {
+        const p = pending[i];
+        setBusyText("⏳ File " + (i + 1) + " / " + total + " upload हो रही है…");
+        const b64 = await fileToBase64(p.file);
+        const path = "assets/uploads/" + gh.makeUploadName(p.name || p.file.name || "file");
+        const blob = await gh.createBlob(cfg, b64);
+        p.uploadUrl = path;
+        files.push({ path: path, sha: blob.sha });
+      }
+
+      // 2) cloned state me pending media ki jagah naye URLs lagayein
+      finalState = JSON.parse(JSON.stringify(state));
+      applyPendingUrls(finalState, pending);
+
+      // 3) files + content.json ek hi commit me
+      setBusyText("⏳ Website update save हो रहा है…");
+      await gh.commitFiles(cfg, finalState, files, msg);
+    }
+
+    // 4) success — state update karein
+    if (total > 0) {
+      pending.forEach((p) => {
+        const pu = pendingUploads[p.id];
+        if (pu && pu.url && p.uploadUrl) ghPreview[p.uploadUrl] = pu.url; // Studio me turant preview ke liye
+      });
+      pending.forEach((p) => { delete pendingUploads[p.id]; });
+      state = finalState;
+      renderAll();
+    }
+
+    lastGithubSave = Date.now();
+    updateGithubUi();
+    toast(
+      "✅ Save हो गया!" + (total ? " (" + total + " file" + (total > 1 ? "s" : "") + " + content) " : " ") + "Website 1–2 minute में live हो जाएगी 🌐",
+      "ok",
+      5600
+    );
   }
 
   async function save() {
@@ -725,10 +1053,11 @@
 
     btn.dataset.busy = "1";
     btn.disabled = true;
-    btn.textContent = "⏳ Save हो रहा है…";
+    const setBusyText = (t) => { btn.textContent = t; };
+    setBusyText("⏳ Save हो रहा है…");
 
     try {
-      if (isServer) {
+      if (mode === "server") {
         const res = await fetch("api/content", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -740,18 +1069,89 @@
           throw new Error((j && j.error) || "Server पर save नहीं हो पाया।");
         }
         toast("✅ Save हो गया! Website पर तुरंत लागू — 👁️ Website देखें दबाकर refresh करें।", "ok", 3600);
+      } else if (mode === "github") {
+        await saveGithub(setBusyText);
       } else {
         localStorage.setItem(AC_DATA_KEY, JSON.stringify(state));
-        toast("✅ इस browser में save हो गया (Preview mode)। असली saving के लिए start-studio.bat चलाएँ।", "ok", 4200);
+        toast("✅ इस browser में save हो गया (Preview mode)। असली saving के लिए start-studio.bat चलाएँ या GitHub mode use करें।", "ok", 4200);
       }
       setDirty(false);
     } catch (err) {
-      toast("❌ " + (err.message || "Save fail हो गया"), "err", 5200);
+      toast("❌ " + (err.message || "Save fail हो गया"), "err", 6200);
     } finally {
       btn.dataset.busy = "";
       btn.disabled = false;
       btn.textContent = dirty ? "💾 Save करें •" : "💾 Save करें";
     }
+  }
+
+  /* =========================================================
+     GitHub Connect (token form)
+     ========================================================= */
+  function readGithubForm() {
+    const cfg = ghCfg();
+    const ownerEl = $("#ghOwner"), repoEl = $("#ghRepo"), branchEl = $("#ghBranch"), tokenEl = $("#ghToken");
+    return {
+      owner: ((ownerEl && ownerEl.value) || cfg.owner).trim(),
+      repo: ((repoEl && repoEl.value) || cfg.repo).trim(),
+      branch: ((branchEl && branchEl.value) || "main").trim(),
+      token: ((tokenEl && tokenEl.value) || "").trim() || cfg.token,
+    };
+  }
+
+  function setGhBtnBusy(sel, busy, busyText) {
+    const b = $(sel);
+    if (!b) return;
+    if (busy) {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      b.disabled = true;
+      b.textContent = busyText;
+    } else {
+      b.disabled = false;
+      if (b.dataset.label) b.textContent = b.dataset.label;
+    }
+  }
+
+  async function connectGithub(isTestOnly) {
+    const gh = window.ANGitHub;
+    if (!gh) { toast("❌ GitHub module load नहीं हुआ — page refresh करें।", "err", 4200); return; }
+    const cfg = readGithubForm();
+    if (!cfg.owner || !cfg.repo) { toast("Owner और Repository दोनों भरें।", "err", 3600); return; }
+    if (!cfg.token) {
+      toast(isTestOnly ? "पहले token box में token paste करें।" : "Token box में fine-grained token paste करें (नीचे steps दिए हैं)।", "err", 4200);
+      return;
+    }
+
+    const btnSel = isTestOnly ? "#ghTestBtn" : "#ghConnectBtn";
+    setGhBtnBusy(btnSel, true, isTestOnly ? "⏳ जाँच हो रही है…" : "⏳ Connect हो रहा है…");
+    try {
+      const info = await gh.verifyAccess(cfg);
+      if (isTestOnly) {
+        toast("✅ Connection ठीक है — @" + info.login + " → " + info.repo + " (write permission मिली हुई है।)", "ok", 4600);
+      } else {
+        ghSaveCfg(cfg.owner, cfg.repo, cfg.branch);
+        localStorage.setItem(GH_TOKEN_KEY, cfg.token);
+        fillGithubForm();
+        updateModeUi();
+        toast("✅ GitHub connect हो गया — @" + info.login + " → " + info.repo + " (" + info.branch + ")। अब 💾 Save कर सकते हैं।", "ok", 5000);
+      }
+    } catch (e) {
+      toast("❌ " + (e.message || "GitHub connection fail हो गया"), "err", 6500);
+    } finally {
+      setGhBtnBusy(btnSel, false);
+    }
+  }
+
+  function disconnectGithub() {
+    if (!ghCfg().token) {
+      toast("कोई token जुड़ा हुआ नहीं है।", "info", 2600);
+      return;
+    }
+    if (!confirm("GitHub token इस browser से हटाना है? उसके बाद Save/upload के लिए नया token जोड़ना पड़ेगा। (GitHub पर token अपने आप revoke नहीं होगा।)")) return;
+    localStorage.removeItem(GH_TOKEN_KEY);
+    fillGithubForm();
+    updateModeUi();
+    toast("🗑️ Token इस browser से हटा दिया गया।", "info", 3200);
   }
 
   /* =========================================================
@@ -939,6 +1339,20 @@
       }
     });
 
+    // ---- GitHub Connect ----
+    const ghConnectBtn = $("#ghConnectBtn");
+    if (ghConnectBtn) ghConnectBtn.addEventListener("click", () => connectGithub(false));
+    const ghTestBtn = $("#ghTestBtn");
+    if (ghTestBtn) ghTestBtn.addEventListener("click", () => connectGithub(true));
+    const ghDisconnectBtn = $("#ghDisconnectBtn");
+    if (ghDisconnectBtn) ghDisconnectBtn.addEventListener("click", disconnectGithub);
+    const ghTokenInput = $("#ghToken");
+    if (ghTokenInput) {
+      ghTokenInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); connectGithub(false); }
+      });
+    }
+
     // ---- save ----
     const saveBtn = $("#saveBtn");
     if (saveBtn) saveBtn.addEventListener("click", save);
@@ -1017,8 +1431,10 @@
     await detectMode();
     await loadOfflineMedia();
     await loadState();
+    fillGithubForm();
     renderAll();
     updateModeUi();
+    updateGithubUi();
   }
 
   if (document.readyState === "loading") {

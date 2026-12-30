@@ -215,7 +215,8 @@ class StudioHandler(SimpleHTTPRequestHandler):
         now = time.time()
         for fname in os.listdir(UPLOAD_DIR):
             full = os.path.join(UPLOAD_DIR, fname)
-            if not os.path.isfile(full) or fname in used:
+            # .gitkeep jaise hidden files ko cleanup se bachayein
+            if not os.path.isfile(full) or fname in used or fname.startswith("."):
                 continue
             try:
                 if now - os.path.getmtime(full) < ORPHAN_GRACE_SECONDS:
