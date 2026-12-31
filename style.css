@@ -1275,6 +1275,19 @@ select:focus-visible, textarea:focus-visible {
 .form-group textarea { resize: vertical; min-height: 120px; }
 .form-group select option { background: #12122a; color: var(--text); }
 .form-note { margin-top: 0.8rem; font-size: 0.84rem; color: #86efac; min-height: 1.3em; text-align: center; line-height: 1.6; }
+.form-note.is-error { color: #fca5a5; }
+.form-note a { color: #c4b5fd; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Spam रोकने वाला छिपा हुआ field (इंसानों को नहीं दिखता) */
+.hp-field {
+  position: absolute !important;
+  left: -9999px !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* ---------- Footer ---------- */
 .footer {

@@ -3,8 +3,49 @@
    Menu, animations, gallery filter और contact form
    ========================================================= */
 
-// 📧 Contact form इसी email पर mail खोलता है (बदलना हो तो यहाँ बदलें)
+// 📧 Contact email (fallback links और "Email से जवाब" के लिए)
 const CONTACT_EMAIL = "asdf93231@gmail.com";
+const CONTACT_WHATSAPP = "919302318934";
+
+// Firebase SDK सिर्फ तभी load होता है जब कोई form भरने लगे — page की speed पर असर नहीं।
+const AN_FIREBASE_SDK = "https://www.gstatic.com/firebasejs/11.6.0/";
+let anFirebasePromise = null;
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-an-src="' + src + '"]');
+    if (existing) {
+      if (existing.dataset.loaded === "1") return resolve();
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error("script load fail")), { once: true });
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.dataset.anSrc = src;
+    s.addEventListener("load", () => { s.dataset.loaded = "1"; resolve(); }, { once: true });
+    s.addEventListener("error", () => reject(new Error("script load fail")), { once: true });
+    document.head.appendChild(s);
+  });
+}
+
+async function ensureAnFirebase() {
+  if (anFirebasePromise) return anFirebasePromise;
+  anFirebasePromise = (async () => {
+    if (!window.AN_FIREBASE_CONFIG) throw new Error("firebase-config missing");
+    if (typeof window.firebase === "undefined") {
+      await loadScriptOnce(AN_FIREBASE_SDK + "firebase-app-compat.js");
+    }
+    if (!window.firebase.firestore) {
+      await loadScriptOnce(AN_FIREBASE_SDK + "firebase-firestore-compat.js");
+    }
+    if (!window.firebase.apps.length) window.firebase.initializeApp(window.AN_FIREBASE_CONFIG);
+    return window.firebase.firestore();
+  })();
+  anFirebasePromise.catch(() => { anFirebasePromise = null; });
+  return anFirebasePromise;
+}
 
 document.addEventListener("DOMContentLoaded", () => {
 
@@ -160,13 +201,53 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  /* ---------- 7. Contact form → email app (mailto) ---------- */
+  /* ---------- 7. Contact form → Firestore (Firebase) ---------- */
   const form = document.getElementById("contactForm");
   const note = document.getElementById("formNote");
 
   if (form) {
-    form.addEventListener("submit", (e) => {
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const submitLabel = submitBtn ? submitBtn.textContent : "";
+    const setNote = (text, isError) => {
+      if (!note) return;
+      note.classList.toggle("is-error", !!isError);
+      note.textContent = text;
+    };
+    const setBusy = (busy) => {
+      if (!submitBtn) return;
+      submitBtn.disabled = busy;
+      submitBtn.textContent = busy ? "⏳ भेजा जा रहा है…" : submitLabel;
+    };
+    // अगर message save न हो पाए तो सीधे WhatsApp / Email से भेजने के links
+    const showFallback = (name, email, service, message) => {
+      if (!note) return;
+      note.classList.add("is-error");
+      note.textContent = "⚠️ Message अभी save नहीं हो पाया। कृपया सीधे भेजें: ";
+      const wa = document.createElement("a");
+      wa.href = "https://wa.me/" + CONTACT_WHATSAPP + "?text=" + encodeURIComponent(
+        `नमस्ते AN Creative,\nName: ${name}\nEmail: ${email}\nService: ${service}\n\n${message}`
+      );
+      wa.target = "_blank";
+      wa.rel = "noopener";
+      wa.textContent = "WhatsApp";
+      const mail = document.createElement("a");
+      mail.href = "mailto:" + CONTACT_EMAIL + "?subject=" + encodeURIComponent(`New Project Inquiry — ${service} (from ${name})`) +
+        "&body=" + encodeURIComponent(`नमस्ते AN Creative,\n\nName: ${name}\nEmail: ${email}\nService: ${service}\n\nMessage:\n${message}\n`);
+      mail.textContent = "Email";
+      note.appendChild(wa);
+      note.appendChild(document.createTextNode(" या "));
+      note.appendChild(mail);
+      note.appendChild(document.createTextNode(" पर।"));
+    };
+
+    // पहली बार form में click/focus होने पर Firebase SDK चुपचाप load होने लगे
+    const warmUp = () => { ensureAnFirebase().catch(() => {}); };
+    form.addEventListener("focusin", warmUp, { once: true });
+    form.addEventListener("pointerdown", warmUp, { once: true });
+
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (submitBtn && submitBtn.disabled) return;
 
       if (!form.checkValidity()) {
         form.reportValidity();
@@ -177,20 +258,41 @@ document.addEventListener("DOMContentLoaded", () => {
       const email = document.getElementById("email").value.trim();
       const service = document.getElementById("service").value;
       const message = document.getElementById("message").value.trim();
+      const honey = document.getElementById("website");
+      const honeypotFilled = !!(honey && honey.value.trim());
 
-      const subject = encodeURIComponent(`New Project Inquiry — ${service} (from ${name})`);
-      const body = encodeURIComponent(
-        `नमस्ते AN Creative,\n\n` +
-        `Name: ${name}\n` +
-        `Email: ${email}\n` +
-        `Service: ${service}\n\n` +
-        `Message:\n${message}\n`
-      );
-
-      if (note) {
-        note.textContent = "✅ आपका email app खुल रहा है... अगर न खुले तो सीधे " + CONTACT_EMAIL + " पर mail करें।";
+      // Honeypot भरा है → bot है; बिना save किए सफलता जैसा दिखा दें (spam Firestore में नहीं जाएगा)
+      if (honeypotFilled) {
+        setBusy(true);
+        await new Promise((r) => setTimeout(r, 500));
+        setBusy(false);
+        setNote("✅ धन्यवाद! आपका message मिल गया — मैं जल्द ही जवाब दूँगा।", false);
+        form.reset();
+        return;
       }
-      window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
+
+      setBusy(true);
+      setNote("⏳ Message भेजा जा रहा है…", false);
+
+      try {
+        const db = await ensureAnFirebase();
+        const addPromise = db.collection("messages").add({
+          name: name,
+          email: email,
+          service: service,
+          message: message,
+          createdAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+        });
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 20000));
+        await Promise.race([addPromise, timeout]);
+
+        setNote("✅ धन्यवाद " + name + "! आपका message मिल गया — मैं जल्द ही email पर जवाब दूँगा।", false);
+        form.reset();
+      } catch (err) {
+        showFallback(name, email, service, message);
+      } finally {
+        setBusy(false);
+      }
     });
   }
 
