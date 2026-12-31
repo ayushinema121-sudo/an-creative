@@ -1,17 +1,16 @@
 /* =========================================================
    AN Creative — content-loader.js
    -----------------------------------------
-   Content Studio (admin.html) में किए गए बदलावों को वेबसाइट पर लगाता है
-   और photos / videos / PDF देखने के लिए lightbox (viewer) चलाता है।
+   Website पर "content.json" में save किए बदलाव लगाता है और photos / videos / PDF
+   देखने के लिए lightbox (viewer) चलाता है।
 
-   दो तरीके से data मिल सकता है:
-   1) Server mode (recommended):
-      website jab server.py से खुलती है, तो "content.json" पढ़ी जाती है।
-      Media files "assets/uploads/..." में रहती हैं।
-   2) Offline / Preview mode:
-      अगर content.json नहीं मिली (जैसे index.html सीधे double-click से खोला हो),
-      तो localStorage ("ancreative_data_v1") + IndexedDB ("ancreative_media") से
-      data उठाया जाता है। यह सिर्फ उसी browser में दिखता है।
+   • Online (GitHub Pages): content.json पढ़ी जाती है; media files "assets/uploads/..."
+     में रहती हैं। content.json खाली/न मिले तो website का default content दिखता है।
+   • Offline (index.html सीधे double-click): content.json नहीं मिलती, इसलिए
+     localStorage ("ancreative_data_v1") + IndexedDB ("ancreative_media") try होती है।
+
+   Gallery में जिस item के पास असली image या PDF नहीं है, वो website पर नहीं दिखता
+   (और उसकी category का filter button भी छिप जाता है)।
    ========================================================= */
 
 const AC_DATA_KEY = "ancreative_data_v1";
@@ -202,6 +201,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   /* ---------- 2. default gallery images पर भी lightbox लगाएँ ---------- */
+  document.querySelectorAll(".gallery-item").forEach((item) => {
+    const img = item.querySelector("img");
+    item.dataset.defaultImg = img ? "1" : "0";
+    const ph = item.querySelector(".placeholder-art");
+    if (ph) item._phHtml = ph.outerHTML;
+  });
   document.querySelectorAll(".gallery-item img").forEach((img) => {
     img.dataset.kind = "image";
     img.dataset.url = img.getAttribute("src") || img.src;
@@ -211,6 +216,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (saved) {
     applySavedData(saved);
   }
+
+  // खाली gallery items (बिना image/PDF) और बेकार filter buttons छिपाएँ
+  acRefreshGalleryVisibility();
 
   /* ---------- 3. media पर click → lightbox ---------- */
   document.addEventListener("click", (e) => {
@@ -222,14 +230,43 @@ document.addEventListener("DOMContentLoaded", async () => {
     acOpenLightbox(kind, trigger.dataset.url, trigger.dataset.name || "");
   });
 
-  /* ---------- 4. छुपा हुआ Edit shortcut ----------
-     वेबसाइट का पता (?edit=1 या #edit) होने पर "Edit Website" बटन दिखता है */
-  if (/[?&]edit=1/.test(location.search) || location.hash === "#edit") {
-    const fab = document.createElement("a");
-    fab.href = "admin.html";
-    fab.className = "edit-fab";
-    fab.textContent = "✏️ Edit Website";
-    document.body.appendChild(fab);
+  /* ---------- 4. Gallery visibility ----------
+     सिर्फ असली काम (image या PDF) दिखाते हैं — खाली design slots नहीं। */
+  function acRefreshGalleryVisibility() {
+    const grid = document.getElementById("galleryGrid");
+    if (!grid) return;
+
+    const items = Array.from(grid.querySelectorAll(".gallery-item"));
+    const visibleCats = new Set();
+    let visibleCount = 0;
+
+    items.forEach((item) => {
+      const hasMedia = !!item.querySelector("img") || !!item.querySelector(".gallery-pdf-btn");
+      item.classList.toggle("is-empty", !hasMedia);
+      if (hasMedia) {
+        visibleCount++;
+        if (item.dataset.category) visibleCats.add(item.dataset.category);
+      }
+    });
+
+    const btns = Array.from(document.querySelectorAll(".filter-btn"));
+    btns.forEach((btn) => {
+      const f = btn.dataset.filter;
+      btn.hidden = f === "all" ? visibleCount === 0 : !visibleCats.has(f);
+    });
+
+    const active = btns.find((b) => b.classList.contains("active"));
+    if (!active || active.hidden) {
+      btns.forEach((b) => b.classList.remove("active"));
+      const all = btns.find((b) => b.dataset.filter === "all");
+      if (all) all.classList.add("active");
+    }
+
+    const head = document.querySelector(".gallery-head");
+    const bar = document.querySelector(".filter-bar");
+    if (head) head.style.display = visibleCount === 0 ? "none" : "";
+    if (bar) bar.style.display = visibleCount === 0 ? "none" : "";
+    grid.style.display = visibleCount === 0 ? "none" : "";
   }
 
   /* =======================================================
@@ -566,7 +603,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           existing.dataset.kind = "image";
           existing.dataset.url = imgInfo.url;
           existing.dataset.name = d.title || "Design";
-        } else if (ph) {
+        } else {
           const img = document.createElement("img");
           img.src = imgInfo.url;
           img.alt = d.title || "Design";
@@ -574,7 +611,18 @@ document.addEventListener("DOMContentLoaded", async () => {
           img.dataset.kind = "image";
           img.dataset.url = imgInfo.url;
           img.dataset.name = d.title || "Design";
-          ph.replaceWith(img);
+          if (ph) ph.replaceWith(img);
+          else item.insertBefore(img, item.firstChild);
+        }
+      } else if (item.dataset.defaultImg !== "1") {
+        // image हटा दी गई है — वापस खाली placeholder लगाएँ (जो website पर छिपा रहेगा)
+        const existing = item.querySelector("img");
+        if (existing) existing.remove();
+        if (!item.querySelector(".placeholder-art") && item._phHtml) {
+          const tmp = document.createElement("div");
+          tmp.innerHTML = item._phHtml.trim();
+          const fresh = tmp.firstElementChild;
+          if (fresh) item.insertBefore(fresh, item.firstChild);
         }
       }
 
@@ -621,6 +669,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       addGalleryPdf(figure, c);
 
+      // बिना image/PDF वाला design website पर नहीं दिखेगा
+      if (!imgInfo && !figure.querySelector(".gallery-pdf-btn")) {
+        figure.classList.add("is-empty");
+      }
+
       const cap = document.createElement("figcaption");
       const b = document.createElement("b");
       b.textContent = c.title || "Design";
@@ -635,5 +688,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       grid.appendChild(figure);
     });
+
+    acRefreshGalleryVisibility();
   }
 });

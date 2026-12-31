@@ -138,8 +138,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /* ---------- 6. Gallery filter ---------- */
-  // ध्यान दें: items हर बार नए सिरे से ढूँढे जाते हैं, ताकि Edit Panel से जोड़े गए
-  // नए gallery items भी filter में सही दिखें।
+  // ध्यान दें: items हर बार नए सिरे से ढूँढे जाते हैं, ताकि content.json से जुड़े
+  // नए gallery items भी filter में सही दिखें। (खाली items CSS से छिपे रहते हैं।)
   const filterBtns = document.querySelectorAll(".filter-btn");
 
   filterBtns.forEach((btn) => {
