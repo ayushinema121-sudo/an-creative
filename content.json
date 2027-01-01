@@ -1,1 +1,116 @@
-{}
+{
+  "version": 1,
+  "projects": {
+    "website": {
+      "title": "Student Room Search & Owner Listing Website",
+      "tag": "Web Development",
+      "badge": "🌐 Website",
+      "desc": "Students के लिए rooms/PG search करने और owners के लिए अपने rooms list करने की पूरी website — मैंने अकेले बनाई (AI coding tools, Firebase, HTML, CSS, JS)।",
+      "link": "https://jabalpur-estuye.web.app/",
+      "linkText": "Live Website देखें",
+      "media": []
+    },
+    "comment": {
+      "title": "YouTube Comment Reply Agent",
+      "tag": "AI Automation",
+      "badge": "💬 AI Agent",
+      "desc": "नए comments पढ़कर intent समझता है और contextual reply लिखकर खुद post करता है — लगभग हर 30 सेकंड में एक reply। Abusive/spam comments अलग review folder में जाते हैं।",
+      "link": "#contact",
+      "linkText": "Private prototype — Demo के लिए बात करें",
+      "media": []
+    },
+    "email": {
+      "title": "AI Email Reply Agent",
+      "tag": "AI Automation",
+      "badge": "📧 AI Agent",
+      "desc": "Emails को समझकर smart और professional reply तैयार करने वाला agent — आपकी ज़रूरत के हिसाब से custom बनाया जाता है।",
+      "link": "#contact",
+      "linkText": "Demo के लिए बात करें",
+      "media": []
+    }
+  },
+  "customProjects": [],
+  "book": {
+    "title": "मेरी किताब — जल्द आ रही है",
+    "desc": "नई किताब जल्द ही पेश होगी — विषय, cover और पूरी जानकारी यहाँ update की जाएगी।",
+    "coverTitle": "MY BOOK",
+    "coverSub": "जल्द आ रही है",
+    "author": "by Aman Nema",
+    "link": "#contact",
+    "linkText": "किताब के बारे में पूछें",
+    "cover": null,
+    "pdf": null,
+    "pdfLink": ""
+  },
+  "gallery": {
+    "brand-1": {
+      "title": "JabalStay — Logo & Brand Kit",
+      "tag": "Logo / Branding",
+      "category": "brand",
+      "img": null,
+      "pdf": null
+    },
+    "thumb-1": {
+      "title": "YouTube Thumbnail",
+      "tag": "Thumbnail Design",
+      "category": "thumbnail",
+      "img": {
+        "id": "mmycqldg47m4mmr",
+        "name": "ChatGPT Image Jul 27, 2026, 01_00_51 AM.png",
+        "kind": "image",
+        "url": "assets/uploads/20270101-141255-v2v5-chatgpt-image-jul-27-2026-01_00_51-am.png"
+      },
+      "pdf": null
+    },
+    "thumb-2": {
+      "title": "Tech Review Thumbnail",
+      "tag": "Thumbnail Design",
+      "category": "thumbnail",
+      "img": null,
+      "pdf": null
+    },
+    "thumb-3": {
+      "title": "Vlog Thumbnail",
+      "tag": "Thumbnail Design",
+      "category": "thumbnail",
+      "img": null,
+      "pdf": null
+    },
+    "ppt-1": {
+      "title": "Business Deck",
+      "tag": "PPT Design",
+      "category": "ppt",
+      "img": null,
+      "pdf": null
+    },
+    "ppt-2": {
+      "title": "Education Deck",
+      "tag": "PPT Design",
+      "category": "ppt",
+      "img": null,
+      "pdf": null
+    },
+    "poster-1": {
+      "title": "Event Poster",
+      "tag": "Poster Design",
+      "category": "poster",
+      "img": null,
+      "pdf": null
+    },
+    "poster-2": {
+      "title": "Offer Poster",
+      "tag": "Poster Design",
+      "category": "poster",
+      "img": null,
+      "pdf": null
+    },
+    "poster-3": {
+      "title": "Social Media Poster",
+      "tag": "Poster Design",
+      "category": "poster",
+      "img": null,
+      "pdf": null
+    }
+  },
+  "customGallery": []
+}
